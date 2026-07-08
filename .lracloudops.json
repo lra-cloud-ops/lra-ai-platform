@@ -1,0 +1,33 @@
+{
+  "name": "lra-ai-platform",
+  "description": "Multi-agent platform for DevOps automation. 8 specialized agents execute real infrastructure operations across AWS, Kubernetes and Terraform — with a 5-level Governance Engine on every action.",
+  "descriptionES": "Plataforma multi-agente para automatización DevOps. 8 agentes especializados ejecutan operaciones reales en AWS, Kubernetes y Terraform — con un Governance Engine de 5 niveles en cada acción.",
+  "status": "Active",
+  "stats": {
+    "agents": 8,
+    "integrations": 14,
+    "workflows": 9,
+    "tests": 33
+  },
+  "tags": ["Python", "FastAPI", "boto3", "Kubernetes", "Terraform", "Ansible", "Trivy", "Checkov"],
+  "features": [
+    "lra scan — security audit on any GitHub repository",
+    "infrastructure_review — multi-cloud AWS/Azure/GCP analysis",
+    "security_review — Trivy + Checkov on every push",
+    "pr_review — automated code review on pull requests",
+    "documentation_update — README, ADR, Runbooks from code",
+    "deploy_eks — full EKS deployment pipeline",
+    "REST API at port 8000 — 13+ endpoints",
+    "CLI: lra init · lra scan · lra review · lra run · lra status"
+  ],
+  "featuresES": [
+    "lra scan — auditoría de seguridad en cualquier repositorio GitHub",
+    "infrastructure_review — análisis multi-cloud AWS/Azure/GCP",
+    "security_review — Trivy + Checkov en cada push",
+    "pr_review — revisión automática de pull requests",
+    "documentation_update — README, ADR, Runbooks desde el código",
+    "deploy_eks — pipeline completo de despliegue EKS",
+    "API REST en puerto 8000 — 13+ endpoints",
+    "CLI: lra init · lra scan · lra review · lra run · lra status"
+  ]
+}
