@@ -70,10 +70,40 @@ def run_lra_scan(repo_url: str, org: str = "lra-cloud-ops") -> dict:
     return payload
 
 
-def generate_executive_report(scan_results: dict, client_name: str) -> str:
+def detect_language(client_name: str, client_email: str) -> str:
+    """
+    Detecta idioma del cliente.
+    Retorna 'es' si parece hispanohablante, 'en' para todo lo demás.
+    """
+    spanish_domains = ['.es', '.mx', '.ar', '.co', '.pe', '.cl',
+                       '.ve', '.ec', '.bo', '.py', '.uy', '.cr',
+                       '.pa', '.do', '.cu', '.gt', '.hn', '.sv', '.ni']
+
+    email_lower = client_email.lower()
+
+    # Detecta por dominio del email
+    for domain in spanish_domains:
+        if email_lower.endswith(domain):
+            return 'es'
+
+    return 'en'
+
+
+def generate_executive_report(scan_results: dict, client_name: str, client_email: str) -> str:
     """Usa IA para generar un informe ejecutivo en lenguaje natural a partir de datos reales."""
 
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+
+    lang = detect_language(client_name, client_email)
+
+    lang_instruction = (
+        "Escribe el informe COMPLETAMENTE EN ESPAÑOL. "
+        "Firma como: 'Equipo de Seguridad — LRA CloudOps'"
+        if lang == 'es'
+        else
+        "Write the report COMPLETELY IN ENGLISH. "
+        "Sign off as: 'LRA CloudOps Security Team'"
+    )
 
     prompt = f"""You are a senior DevOps security expert at LRA CloudOps.
 
@@ -82,8 +112,7 @@ Here are the real technical scan results (Trivy vulnerability scan + Checkov IaC
 
 {json.dumps(scan_results, indent=2)}
 
-Generate a professional executive security report in the same language the client name suggests.
-If the name is Spanish, write in Spanish. Otherwise write in English.
+{lang_instruction}
 
 The report should:
 1. Start with a clear PASS/FAIL verdict, taken directly from the "verdict" field above — never invent or soften it
@@ -97,7 +126,6 @@ Be professional but approachable.
 Do NOT mention technical tool names like Trivy or Checkov — translate findings to business impact.
 Do NOT state or imply anything not supported by the scan data above.
 
-Sign off as: "LRA CloudOps Security Team"
 Website: lracloudops.com
 """
 
@@ -125,6 +153,19 @@ def send_report_email(
     verdict_emoji = "✅" if verdict == "PASS" else "❌"
     verdict_color = "#137333" if verdict == "PASS" else "#C5221F"
 
+    lang = detect_language(client_name, client_email)
+
+    if lang == 'es':
+        subject = f"{verdict_emoji} Tu Auditoría de Seguridad — {repo_url.split('/')[-1]}"
+        greeting = f"Hola {client_name},"
+        intro = "Aquí está tu auditoría gratuita de seguridad para:"
+        cta_text = "Ver nuestros servicios →"
+    else:
+        subject = f"{verdict_emoji} Your Infrastructure Security Audit — {repo_url.split('/')[-1]}"
+        greeting = f"Hello {client_name},"
+        intro = "Here is your free infrastructure security audit for:"
+        cta_text = "View Our Services →"
+
     trivy = scan_results.get("trivy", {})
     checkov = scan_results.get("checkov", {})
 
@@ -151,8 +192,8 @@ def send_report_email(
 
     <!-- Body -->
     <div style="padding:40px;">
-      <p style="color:#5F6368;font-size:15px;margin:0 0 8px;">Hello {client_name},</p>
-      <p style="color:#5F6368;font-size:15px;margin:0 0 24px;">Here is your free infrastructure security audit for:</p>
+      <p style="color:#5F6368;font-size:15px;margin:0 0 8px;">{greeting}</p>
+      <p style="color:#5F6368;font-size:15px;margin:0 0 24px;">{intro}</p>
 
       <div style="background:#F8F9FA;border:1px solid #DADCE0;border-radius:6px;padding:12px 16px;margin-bottom:24px;">
         <code style="color:#1A73E8;font-size:14px;">{repo_url}</code>
@@ -184,7 +225,7 @@ def send_report_email(
       <!-- CTA -->
       <div style="text-align:center;margin-bottom:32px;">
         <a href="https://lracloudops.com/services" style="display:inline-block;background:#1A73E8;color:#FFFFFF;padding:14px 32px;border-radius:4px;text-decoration:none;font-weight:600;font-size:15px;">
-          View Our Services →
+          {cta_text}
         </a>
       </div>
 
@@ -205,7 +246,7 @@ def send_report_email(
         params = {
             "from": "LRA CloudOps <info@lracloudops.com>",
             "to": [client_email],
-            "subject": f"{verdict_emoji} Your Infrastructure Security Audit — {repo_url.split('/')[-1]}",
+            "subject": subject,
             "html": html_content,
         }
 
@@ -248,7 +289,7 @@ def main():
 
     print("Generating executive report with AI...")
     try:
-        executive_report = generate_executive_report(scan_results, args.name)
+        executive_report = generate_executive_report(scan_results, args.name, args.email)
     except Exception as e:
         print(f"AI report generation failed: {e}")
         sys.exit(1)
