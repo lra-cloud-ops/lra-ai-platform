@@ -461,7 +461,9 @@ def memory(project):
 @click.option("--save", "-s", is_flag=True, help="Guarda docs en el proyecto local")
 @click.option("--github", "-g", default=None, help="Repo GitHub: org/repo")
 @click.option("--org", "-o", default="lra-cloud-ops", help="Organizacion GitHub")
-def scan(path, save, github, org):
+@click.option("--output", "-out", "output", type=click.Choice(["text", "json"]), default="text",
+              help="Formato de salida. 'json' imprime un solo objeto JSON en stdout (para consumo por otros scripts) y manda el resto a stderr.")
+def scan(path, save, github, org, output):
     """
     Escanea un proyecto local en profundidad.
 
@@ -471,10 +473,31 @@ def scan(path, save, github, org):
       lra scan .
       lra scan C:/Users/lique/workspace/tbf-cloud-infra
       lra scan C:/Users/lique/workspace/mi-proyecto --save
+      lra scan --github lra-cloud-ops/aws-terraform-devops --output json
     """
     import os
     import tempfile
     import shutil
+    from datetime import datetime, timezone
+
+    json_mode = output == "json"
+
+    def _echo(msg="", **kwargs):
+        if json_mode:
+            kwargs["err"] = True
+        click.echo(msg, **kwargs)
+
+    def _secho(msg="", **kwargs):
+        if json_mode:
+            kwargs["err"] = True
+        click.secho(msg, **kwargs)
+
+    def _fail(error_msg):
+        """En json_mode imprime un objeto JSON de error en stdout y sale con exit code 1.
+        En text_mode simplemente ha quedado registrado el error (comportamiento previo)."""
+        if json_mode:
+            click.echo(json.dumps({"status": "error", "error": error_msg}))
+            sys.exit(1)
 
     # Si es un repo GitHub, clonarlo temporalmente
     github_mode = github is not None
@@ -482,33 +505,36 @@ def scan(path, save, github, org):
 
     if github_mode:
         repo_name = github if "/" in github else f"{org}/{github}"
-        click.echo()
-        click.secho("═" * 55, fg="blue")
-        click.secho("  LRA AI Platform — Deep Project Scan", fg="blue", bold=True)
-        click.secho("═" * 55, fg="blue")
-        click.secho(f"  GitHub repo: {repo_name}", fg="white")
-        click.echo()
-        click.secho("  Cloning repository...", fg="cyan")
+        _echo()
+        _secho("═" * 55, fg="blue")
+        _secho("  LRA AI Platform — Deep Project Scan", fg="blue", bold=True)
+        _secho("═" * 55, fg="blue")
+        _secho(f"  GitHub repo: {repo_name}", fg="white")
+        _echo()
+        _secho("  Cloning repository...", fg="cyan")
         temp_dir = tempfile.mkdtemp(prefix="lra_scan_")
         import subprocess
         result = subprocess.run(
             ["git", "clone", f"https://github.com/{repo_name}.git", temp_dir],
-            capture_output=True, text=True
+            capture_output=True, text=True, encoding="utf-8", errors="replace"
         )
         if result.returncode != 0:
-            click.secho(f"  Clone failed: {result.stderr[:100]}", fg="red")
+            _secho(f"  Clone failed: {result.stderr[:100]}", fg="red")
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            _fail(f"Clone failed: {result.stderr[:300]}")
             return
         project_path = temp_dir
-        click.secho(f"  Cloned to: {temp_dir}", fg="green")
-        click.echo()
+        _secho(f"  Cloned to: {temp_dir}", fg="green")
+        _echo()
     else:
+        repo_name = None
         project_path = os.path.abspath(path)
-        click.echo()
-        click.secho("═" * 55, fg="blue")
-        click.secho("  LRA AI Platform — Deep Project Scan", fg="blue", bold=True)
-        click.secho("═" * 55, fg="blue")
-        click.secho(f"  Project: {project_path}", fg="white")
-        click.echo()
+        _echo()
+        _secho("═" * 55, fg="blue")
+        _secho("  LRA AI Platform — Deep Project Scan", fg="blue", bold=True)
+        _secho("═" * 55, fg="blue")
+        _secho(f"  Project: {project_path}", fg="white")
+        _echo()
 
     try:
         from tools.local.local_tool import LocalTool
@@ -522,35 +548,36 @@ def scan(path, save, github, org):
         local = LocalTool()
 
         # ── 1. PROJECT ANALYSIS ──────────────────────────────────
-        click.secho("  [1/3] Analyzing project structure...", fg="cyan")
+        _secho("  [1/3] Analyzing project structure...", fg="cyan")
         analysis = local.execute("analyze_project", {"path": project_path})
 
         if "error" in analysis:
-            click.secho(f"  ✗ {analysis['error']}", fg="red")
+            _secho(f"  ✗ {analysis['error']}", fg="red")
+            _fail(analysis["error"])
             return
 
-        click.echo()
-        click.secho("  PROJECT INFO", fg="white", bold=True)
-        click.secho(f"  Name:        {github if github_mode else analysis['name']}", fg="white")
-        click.secho(f"  Total files: {analysis['info']['total_files']}", fg="white")
-        click.secho(f"  Has README:  {'Yes' if analysis['has_readme'] else 'No'}", fg="green" if analysis['has_readme'] else "yellow")
+        _echo()
+        _secho("  PROJECT INFO", fg="white", bold=True)
+        _secho(f"  Name:        {github if github_mode else analysis['name']}", fg="white")
+        _secho(f"  Total files: {analysis['info']['total_files']}", fg="white")
+        _secho(f"  Has README:  {'Yes' if analysis['has_readme'] else 'No'}", fg="green" if analysis['has_readme'] else "yellow")
 
-        click.echo()
-        click.secho("  STACK DETECTED", fg="white", bold=True)
+        _echo()
+        _secho("  STACK DETECTED", fg="white", bold=True)
         for tech in analysis['stack']['technologies']:
-            click.secho(f"    ✓ {tech}", fg="green")
+            _secho(f"    ✓ {tech}", fg="green")
 
-        click.echo()
-        click.secho("  STRUCTURE (top level)", fg="white", bold=True)
+        _echo()
+        _secho("  STRUCTURE (top level)", fg="white", bold=True)
         for line in analysis['structure']['structure'][:15]:
-            click.secho(f"    {line}", fg="white")
+            _secho(f"    {line}", fg="white")
 
-        click.echo()
-        click.secho("─" * 55, fg="blue")
+        _echo()
+        _secho("─" * 55, fg="blue")
 
         # ── 2. SECURITY SCAN ─────────────────────────────────────
-        click.echo()
-        click.secho("  [2/3] Running security scan...", fg="cyan")
+        _echo()
+        _secho("  [2/3] Running security scan...", fg="cyan")
 
         sec_agent = SecurityAgent(
             name="Security", role="Security Specialist", description=""
@@ -567,8 +594,8 @@ def scan(path, save, github, org):
         summary = sec_result.get("summary", {})
         results = sec_result.get("results", {})
 
-        click.echo()
-        click.secho("  VULNERABILITIES (Trivy)", fg="white", bold=True)
+        _echo()
+        _secho("  VULNERABILITIES (Trivy)", fg="white", bold=True)
         critical = summary.get("critical", 0)
         high     = summary.get("high", 0)
         total    = summary.get("total_vulnerabilities", 0)
@@ -576,24 +603,24 @@ def scan(path, save, github, org):
         crit_color = "red" if critical > 0 else "green"
         high_color = "yellow" if high > 0 else "green"
 
-        click.secho(f"    Critical: {critical}", fg=crit_color, bold=critical > 0)
-        click.secho(f"    High:     {high}", fg=high_color, bold=high > 0)
-        click.secho(f"    Total:    {total}", fg="white")
+        _secho(f"    Critical: {critical}", fg=crit_color, bold=critical > 0)
+        _secho(f"    High:     {high}", fg=high_color, bold=high > 0)
+        _secho(f"    Total:    {total}", fg="white")
 
         # Mostrar vulnerabilidades críticas
         fs_result = results.get("filesystem", {})
         vulns = fs_result.get("vulnerabilities", [])
         crit_vulns = [v for v in vulns if v.get("severity") == "CRITICAL"]
         if crit_vulns:
-            click.echo()
-            click.secho("  CRITICAL VULNERABILITIES:", fg="red", bold=True)
+            _echo()
+            _secho("  CRITICAL VULNERABILITIES:", fg="red", bold=True)
             for v in crit_vulns[:5]:
-                click.secho(f"    ✗ [{v.get('id')}] {v.get('package')} {v.get('version')}", fg="red")
+                _secho(f"    ✗ [{v.get('id')}] {v.get('package')} {v.get('version')}", fg="red")
                 if v.get("fixed_version"):
-                    click.secho(f"      Fix: upgrade to {v.get('fixed_version')}", fg="yellow")
+                    _secho(f"      Fix: upgrade to {v.get('fixed_version')}", fg="yellow")
 
-        click.echo()
-        click.secho("  MISCONFIGURATIONS (Checkov)", fg="white", bold=True)
+        _echo()
+        _secho("  MISCONFIGURATIONS (Checkov)", fg="white", bold=True)
         tf_failed  = results.get("terraform", {}).get("failed", 0)
         tf_passed  = results.get("terraform", {}).get("passed", 0)
         df_failed  = results.get("dockerfile", {}).get("failed", 0)
@@ -603,60 +630,62 @@ def scan(path, save, github, org):
 
         total_misconfigs = summary.get("total_misconfigurations", 0)
 
-        click.secho(f"    Terraform:  {tf_passed} passed, {tf_failed} failed", fg="yellow" if tf_failed > 0 else "green")
-        click.secho(f"    Dockerfile: {df_passed} passed, {df_failed} failed", fg="yellow" if df_failed > 0 else "green")
-        click.secho(f"    Kubernetes: {k8s_passed} passed, {k8s_failed} failed", fg="yellow" if k8s_failed > 0 else "green")
+        _secho(f"    Terraform:  {tf_passed} passed, {tf_failed} failed", fg="yellow" if tf_failed > 0 else "green")
+        _secho(f"    Dockerfile: {df_passed} passed, {df_failed} failed", fg="yellow" if df_failed > 0 else "green")
+        _secho(f"    Kubernetes: {k8s_passed} passed, {k8s_failed} failed", fg="yellow" if k8s_failed > 0 else "green")
 
         # Mostrar failed checks más importantes
+        all_failed_checks = {}
         for scan_type in ["terraform", "dockerfile", "kubernetes"]:
             failed_checks = results.get(scan_type, {}).get("failed_checks", [])[:3]
+            all_failed_checks[scan_type] = failed_checks
             if failed_checks:
-                click.echo()
-                click.secho(f"  TOP {scan_type.upper()} ISSUES:", fg="yellow", bold=True)
+                _echo()
+                _secho(f"  TOP {scan_type.upper()} ISSUES:", fg="yellow", bold=True)
                 for check in failed_checks:
-                    click.secho(f"    ✗ [{check.get('check_id')}] {check.get('check_name', '')[:60]}", fg="yellow")
+                    _secho(f"    ✗ [{check.get('check_id')}] {check.get('check_name', '')[:60]}", fg="yellow")
                     if check.get("file"):
-                        click.secho(f"      File: {check.get('file')}", fg="white")
+                        _secho(f"      File: {check.get('file')}", fg="white")
 
-        click.echo()
-        click.secho("─" * 55, fg="blue")
+        _echo()
+        _secho("─" * 55, fg="blue")
 
         # ── 3. OVERALL STATUS ────────────────────────────────────
-        click.echo()
-        click.secho("  [3/3] Generating summary...", fg="cyan")
-        click.echo()
+        _echo()
+        _secho("  [3/3] Generating summary...", fg="cyan")
+        _echo()
 
         status = summary.get("status", "UNKNOWN")
         if status == "PASS":
-            click.secho("  ✓ SECURITY STATUS: PASS", fg="green", bold=True)
+            _secho("  ✓ SECURITY STATUS: PASS", fg="green", bold=True)
         else:
-            click.secho("  ✗ SECURITY STATUS: FAIL", fg="red", bold=True)
+            _secho("  ✗ SECURITY STATUS: FAIL", fg="red", bold=True)
 
-        click.echo()
-        click.secho("  SUMMARY", fg="white", bold=True)
-        click.secho(f"    Stack:           {', '.join(analysis['stack']['technologies'][:4])}", fg="white")
-        click.secho(f"    Total files:     {analysis['info']['total_files']}", fg="white")
-        click.secho(f"    Critical vulns:  {critical}", fg="red" if critical > 0 else "green")
-        click.secho(f"    High vulns:      {high}", fg="yellow" if high > 0 else "green")
-        click.secho(f"    Misconfigs:      {total_misconfigs}", fg="yellow" if total_misconfigs > 0 else "green")
+        _echo()
+        _secho("  SUMMARY", fg="white", bold=True)
+        _secho(f"    Stack:           {', '.join(analysis['stack']['technologies'][:4])}", fg="white")
+        _secho(f"    Total files:     {analysis['info']['total_files']}", fg="white")
+        _secho(f"    Critical vulns:  {critical}", fg="red" if critical > 0 else "green")
+        _secho(f"    High vulns:      {high}", fg="yellow" if high > 0 else "green")
+        _secho(f"    Misconfigs:      {total_misconfigs}", fg="yellow" if total_misconfigs > 0 else "green")
 
         if critical > 0 or high > 5:
-            click.echo()
-            click.secho("  RECOMMENDED ACTIONS:", fg="yellow", bold=True)
+            _echo()
+            _secho("  RECOMMENDED ACTIONS:", fg="yellow", bold=True)
             if critical > 0:
-                click.secho("    1. Fix CRITICAL vulnerabilities immediately", fg="red")
-                click.secho("       → Update affected packages to fixed versions", fg="white")
+                _secho("    1. Fix CRITICAL vulnerabilities immediately", fg="red")
+                _secho("       → Update affected packages to fixed versions", fg="white")
             if tf_failed > 0:
-                click.secho(f"    2. Fix {tf_failed} Terraform misconfigurations", fg="yellow")
-                click.secho("       → Run: checkov -d . --framework terraform", fg="white")
+                _secho(f"    2. Fix {tf_failed} Terraform misconfigurations", fg="yellow")
+                _secho("       → Run: checkov -d . --framework terraform", fg="white")
             if df_failed > 0:
-                click.secho(f"    3. Fix {df_failed} Dockerfile issues", fg="yellow")
-                click.secho("       → Run: checkov -d . --framework dockerfile", fg="white")
+                _secho(f"    3. Fix {df_failed} Dockerfile issues", fg="yellow")
+                _secho("       → Run: checkov -d . --framework dockerfile", fg="white")
 
         # ── SAVE DOCS ────────────────────────────────────────────
         if save:
-            click.echo()
-            click.secho("  Generating documentation...", fg="cyan")
+            _echo()
+            _secho("  Generating documentation...", fg="cyan")
             doc_agent = DocumentationAgent(
                 name="Docs", role="Technical Writer", description=""
             )
@@ -669,25 +698,62 @@ def scan(path, save, github, org):
                 assigned_to="documentation"
             )
             doc_result = doc_agent.execute_task(task2)
-            click.echo()
-            click.secho("  DOCS GENERATED:", fg="cyan", bold=True)
+            _echo()
+            _secho("  DOCS GENERATED:", fg="cyan", bold=True)
             for doc, saved in doc_result.get("docs_generated", {}).items():
                 icon = "✓" if saved else "✗"
                 color = "green" if saved else "red"
-                click.secho(f"    {icon} {doc}", fg=color)
+                _secho(f"    {icon} {doc}", fg=color)
 
-        click.echo()
-        click.secho("═" * 55, fg="blue")
+        _echo()
+        _secho("═" * 55, fg="blue")
+
+        if json_mode:
+            report = {
+                "status": "ok",
+                "repo": repo_name or analysis["name"],
+                "scanned_at": datetime.now(timezone.utc).isoformat(),
+                "stack": analysis["stack"]["technologies"],
+                "total_files": analysis["info"]["total_files"],
+                "has_readme": analysis["has_readme"],
+                "trivy": {
+                    "critical": critical,
+                    "high": high,
+                    "total_vulnerabilities": total,
+                    "critical_vulnerabilities": [
+                        {
+                            "id": v.get("id"),
+                            "package": v.get("package"),
+                            "version": v.get("version"),
+                            "fixed_version": v.get("fixed_version"),
+                        }
+                        for v in crit_vulns[:10]
+                    ],
+                },
+                "checkov": {
+                    "terraform": {"passed": tf_passed, "failed": tf_failed},
+                    "dockerfile": {"passed": df_passed, "failed": df_failed},
+                    "kubernetes": {"passed": k8s_passed, "failed": k8s_failed},
+                    "total_misconfigurations": total_misconfigs,
+                    "top_failed_checks": all_failed_checks,
+                },
+                "verdict": status,
+            }
+            click.echo(json.dumps(report))
 
     except Exception as e:
-        click.secho(f"  ✗ Error: {e}", fg="red")
+        _secho(f"  ✗ Error: {e}", fg="red")
         import traceback
-        traceback.print_exc()
+        if json_mode:
+            traceback.print_exc(file=sys.stderr)
+        else:
+            traceback.print_exc()
+        _fail(str(e))
     finally:
         if temp_dir and os.path.exists(temp_dir):
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-    click.echo()
-    
+    _echo()
+
 if __name__ == "__main__":
     cli()
