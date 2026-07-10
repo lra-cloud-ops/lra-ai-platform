@@ -514,14 +514,23 @@ def scan(path, save, github, org, output):
         _secho("  Cloning repository...", fg="cyan")
         temp_dir = tempfile.mkdtemp(prefix="lra_scan_")
         import subprocess
+        github_token = os.environ.get("GITHUB_TOKEN", "")
+        clone_url = f"https://github.com/{repo_name}.git"
+        if github_token:
+            clone_url = clone_url.replace(
+                "https://github.com/", f"https://{github_token}@github.com/"
+            )
         result = subprocess.run(
-            ["git", "clone", f"https://github.com/{repo_name}.git", temp_dir],
+            ["git", "clone", clone_url, temp_dir],
             capture_output=True, text=True, encoding="utf-8", errors="replace"
         )
         if result.returncode != 0:
-            _secho(f"  Clone failed: {result.stderr[:100]}", fg="red")
+            clone_stderr = result.stderr
+            if github_token:
+                clone_stderr = clone_stderr.replace(github_token, "***")
+            _secho(f"  Clone failed: {clone_stderr[:100]}", fg="red")
             shutil.rmtree(temp_dir, ignore_errors=True)
-            _fail(f"Clone failed: {result.stderr[:300]}")
+            _fail(f"Clone failed: {clone_stderr[:300]}")
             return
         project_path = temp_dir
         _secho(f"  Cloned to: {temp_dir}", fg="green")
