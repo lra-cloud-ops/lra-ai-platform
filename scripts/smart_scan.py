@@ -160,11 +160,22 @@ def send_report_email(
         greeting = f"Hola {client_name},"
         intro = "Aquí está tu auditoría gratuita de seguridad para:"
         cta_text = "Ver nuestros servicios →"
+        schedule_text = "📅 Agenda una llamada gratuita →"
     else:
         subject = f"{verdict_emoji} Your Infrastructure Security Audit — {repo_url.split('/')[-1]}"
         greeting = f"Hello {client_name},"
         intro = "Here is your free infrastructure security audit for:"
         cta_text = "View Our Services →"
+        schedule_text = "📅 Schedule a free call →"
+
+    # Only nudge toward a call when the audit found real issues to fix.
+    if verdict != "PASS":
+        schedule_btn = f"""
+        <a href="https://lracloudops.com/contact" style="display:inline-block;background:#1A73E8;color:#FFFFFF;padding:12px 28px;border-radius:4px;text-decoration:none;font-weight:600;font-size:15px;margin-top:12px;">
+          {schedule_text}
+        </a>"""
+    else:
+        schedule_btn = ""
 
     trivy = scan_results.get("trivy", {})
     checkov = scan_results.get("checkov", {})
@@ -227,6 +238,7 @@ def send_report_email(
         <a href="https://lracloudops.com/services" style="display:inline-block;background:#1A73E8;color:#FFFFFF;padding:14px 32px;border-radius:4px;text-decoration:none;font-weight:600;font-size:15px;">
           {cta_text}
         </a>
+        {schedule_btn}
       </div>
 
       <hr style="border:none;border-top:1px solid #DADCE0;margin:32px 0;">
