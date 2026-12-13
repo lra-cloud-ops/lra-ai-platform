@@ -50,6 +50,59 @@ def test_safe_count_clamps_invalid_and_negative_values():
     assert safe_count(999999999) == 1_000_000
 
 
+
+def test_generate_executive_report_uses_text_blocks_after_thinking(monkeypatch):
+    captured = {}
+
+    class FakeMessages:
+        @staticmethod
+        def create(**kwargs):
+            captured.update(kwargs)
+            return types.SimpleNamespace(content=[
+                types.SimpleNamespace(type="thinking", thinking="internal reasoning"),
+                types.SimpleNamespace(type="text", text="Executive summary"),
+                types.SimpleNamespace(type="text", text="Recommendations"),
+            ])
+
+    class FakeAnthropic:
+        def __init__(self, api_key):
+            self.messages = FakeMessages()
+
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=FakeAnthropic))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
+
+    report = smart_scan.generate_executive_report(
+        {"verdict": "PASS", "trivy": {}, "checkov": {}},
+        "Client",
+        "client@example.com",
+    )
+
+    assert report == "Executive summary\nRecommendations"
+    assert "client@example.com" not in captured["messages"][0]["content"]
+
+
+def test_generate_executive_report_rejects_responses_without_text(monkeypatch):
+    class FakeMessages:
+        @staticmethod
+        def create(**kwargs):
+            return types.SimpleNamespace(content=[
+                types.SimpleNamespace(type="thinking", thinking="internal reasoning"),
+            ])
+
+    class FakeAnthropic:
+        def __init__(self, api_key):
+            self.messages = FakeMessages()
+
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=FakeAnthropic))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
+
+    with pytest.raises(RuntimeError, match="no text content"):
+        smart_scan.generate_executive_report(
+            {"verdict": "PASS", "trivy": {}, "checkov": {}},
+            "Client",
+            "client@example.com",
+        )
+
 def test_report_email_escapes_all_untrusted_html(monkeypatch):
     captured = {}
 
