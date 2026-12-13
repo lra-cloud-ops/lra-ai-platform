@@ -411,3 +411,13 @@ Part of **[LRA CloudOps](https://github.com/lra-cloud-ops)**
 ---
 
 *LRA AI Platform — where Platform Engineering meets AI-assisted automation.*
+
+
+## Smart Scan security boundary
+
+The LRA CloudOps public audit workflow runs in two separate GitHub Actions jobs:
+
+1. **Scan job:** runs Trivy/Checkov against a public repository and uploads a bounded JSON result artifact. It receives no Anthropic or Resend credentials and does not receive a GitHub PAT.
+2. **Report job:** downloads and validates the artifact, generates the summary and sends the email. It receives only `ANTHROPIC_API_KEY` and `RESEND_API_KEY`; it does not execute the scanner or repository content.
+
+The production workflow installs `requirements-scan.txt` and `requirements-report.txt` from their hash-locked `.in` inputs. The full platform dependency set in `requirements.txt` is separate from the minimal Smart Scan runtime.
