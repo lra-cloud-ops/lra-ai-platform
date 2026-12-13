@@ -78,6 +78,7 @@ def test_generate_executive_report_uses_text_blocks_after_thinking(monkeypatch):
     )
 
     assert report == "Executive summary\nRecommendations"
+    assert captured["model"] == "claude-haiku-4-5-20251001"
     assert "client@example.com" not in captured["messages"][0]["content"]
 
 
