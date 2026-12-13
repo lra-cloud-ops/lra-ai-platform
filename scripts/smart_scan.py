@@ -200,7 +200,6 @@ def send_report_email(
     verdict_emoji = "✅" if verdict == "PASS" else "❌"
     verdict_color = "#137333" if verdict == "PASS" else "#C5221F"
     safe_name = html.escape(client_name, quote=True)
-    safe_email = html.escape(client_email, quote=True)
     safe_repo = html.escape(repo_url, quote=True)
     safe_report = html.escape(executive_report, quote=True)
 
