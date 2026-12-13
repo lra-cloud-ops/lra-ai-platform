@@ -35,20 +35,22 @@ jobs:
           rm -f requirements.txt
           pip-compile --upgrade --resolver=backtracking --generate-hashes --output-file=requirements.txt requirements.in
 
-      - name: Install only from the hashed lock
+      - name: Install only from the hashed lock in an isolated environment
         run: |
           set -euo pipefail
-          python -m pip install --require-hashes --no-input -r requirements.txt
-          python -m pip check
+          python -m venv .venv
+          .venv/bin/python -m pip install --require-hashes --no-input -r requirements.txt
+          .venv/bin/python -m pip install pytest==9.0.2
+          .venv/bin/python -m pip check
 
       - name: Audit locked Python dependencies
-        run: pip-audit -r requirements.txt
+        run: .venv/bin/pip-audit -r requirements.txt
 
       - name: Verify Smart Scan source and tests
         run: |
           set -euo pipefail
-          python -m py_compile scripts/smart_scan.py
-          python -m pytest tests/test_smart_scan.py -q
+          .venv/bin/python -m py_compile scripts/smart_scan.py
+          .venv/bin/python -m pytest tests/test_smart_scan.py -q
 
       - name: Publish lockfile branch for review
         env:
