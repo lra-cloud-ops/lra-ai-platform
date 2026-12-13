@@ -13,10 +13,12 @@ import sys
 import json
 import subprocess
 import argparse
+import re
 from datetime import datetime, timezone
 
 import anthropic
 import resend
+from security_utils import escape_html
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
@@ -149,7 +151,11 @@ def send_report_email(
 
     resend.api_key = os.environ["RESEND_API_KEY"]
 
-    verdict = scan_results.get("verdict", "UNKNOWN")
+    verdict = str(scan_results.get("verdict", "UNKNOWN"))
+    verdict_html = escape_html(verdict)
+    repo_url_html = escape_html(repo_url)
+    executive_report_html = escape_html(executive_report)
+    repo_name = re.sub(r"[\r\n]", " ", repo_url.rsplit("/", 1)[-1])[:100]
     verdict_emoji = "✅" if verdict == "PASS" else "❌"
     verdict_color = "#137333" if verdict == "PASS" else "#C5221F"
 
@@ -157,13 +163,13 @@ def send_report_email(
 
     if lang == 'es':
         subject = f"{verdict_emoji} Tu Auditoría de Seguridad — {repo_url.split('/')[-1]}"
-        greeting = f"Hola {client_name},"
+        greeting = f"Hola {escape_html(client_name)},"
         intro = "Aquí está tu auditoría gratuita de seguridad para:"
         cta_text = "Ver nuestros servicios →"
         schedule_text = "📅 Agenda una llamada gratuita →"
     else:
         subject = f"{verdict_emoji} Your Infrastructure Security Audit — {repo_url.split('/')[-1]}"
-        greeting = f"Hello {client_name},"
+        greeting = f"Hello {escape_html(client_name)},"
         intro = "Here is your free infrastructure security audit for:"
         cta_text = "View Our Services →"
         schedule_text = "📅 Schedule a free call →"
@@ -198,7 +204,7 @@ def send_report_email(
 
     <!-- Verdict banner -->
     <div style="background:{verdict_color};padding:16px 40px;">
-      <span style="color:#FFFFFF;font-size:18px;font-weight:700;">{verdict_emoji} Audit Result: {verdict}</span>
+      <span style="color:#FFFFFF;font-size:18px;font-weight:700;">{verdict_emoji} Audit Result: {verdict_html}</span>
     </div>
 
     <!-- Body -->
@@ -207,7 +213,7 @@ def send_report_email(
       <p style="color:#5F6368;font-size:15px;margin:0 0 24px;">{intro}</p>
 
       <div style="background:#F8F9FA;border:1px solid #DADCE0;border-radius:6px;padding:12px 16px;margin-bottom:24px;">
-        <code style="color:#1A73E8;font-size:14px;">{repo_url}</code>
+        <code style="color:#1A73E8;font-size:14px;">{repo_url_html}</code>
       </div>
 
       <!-- Quick stats -->
@@ -230,7 +236,7 @@ def send_report_email(
 
       <!-- Executive report -->
       <div style="background:#F8F9FA;border-left:4px solid #1A73E8;border-radius:0 6px 6px 0;padding:24px;margin-bottom:32px;">
-        <div style="color:#202124;font-size:15px;line-height:1.7;white-space:pre-wrap;">{executive_report}</div>
+        <div style="color:#202124;font-size:15px;line-height:1.7;white-space:pre-wrap;">{executive_report_html}</div>
       </div>
 
       <!-- CTA -->
@@ -284,6 +290,11 @@ def main():
     print(f"   Client: {args.name} <{args.email}>")
     print(f"   Time: {datetime.now(timezone.utc).isoformat()}\n")
 
+    # A client-facing audit must be delivered, not silently printed to the runner log.
+    if not os.environ.get("RESEND_API_KEY"):
+        print("RESEND_API_KEY not set — refusing to run a client scan without report delivery.")
+        sys.exit(1)
+
     # ── 1. Real scan — no fallback, no fabricated data ──────────
     try:
         scan_results = run_lra_scan(args.repo, org=args.org)
@@ -308,14 +319,6 @@ def main():
     print("Report generated")
 
     # ── 3. Email delivery ─────────────────────────────────────
-    if not os.environ.get("RESEND_API_KEY"):
-        print("\nRESEND_API_KEY not set — cannot send email. Printing report instead:\n")
-        print("--- SCAN RESULTS (JSON) ---")
-        print(json.dumps(scan_results, indent=2))
-        print("\n--- EXECUTIVE REPORT ---")
-        print(executive_report)
-        sys.exit(0)
-
     print(f"Sending report to {args.email}...")
     success = send_report_email(args.name, args.email, args.repo, executive_report, scan_results)
 
