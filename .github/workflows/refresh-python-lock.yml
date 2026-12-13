@@ -40,11 +40,9 @@ jobs:
           set -euo pipefail
           python -m venv .venv
           .venv/bin/python -m pip install --require-hashes --no-input -r requirements.txt
-          .venv/bin/python -m pip install pytest==9.0.2 pipdeptree==2.30.0
+          .venv/bin/python -m pip install pytest==9.0.2
           .venv/bin/python -m pip check
-          .venv/bin/pipdeptree -r -p orjson
-          .venv/bin/pipdeptree -r -p urllib3
-          .venv/bin/pipdeptree -r -p asteval
+          grep -n -B 5 -A 4 -E '^(orjson|urllib3|asteval)==' requirements.txt || true
 
       - name: Audit locked Python dependencies
         run: .venv/bin/pip-audit -r requirements.txt
