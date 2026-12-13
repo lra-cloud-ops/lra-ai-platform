@@ -332,6 +332,38 @@ def send_report_email(
         return False
 
 
+SENSITIVE_FIELD_RE = re.compile(
+    r"(?:secret|token|password|credential|private.?key|api.?key|access.?key|authorization|matched.?value|raw.?value|code.?block|source.?code|snippet|line.?content)",
+    re.IGNORECASE,
+)
+SECRET_VALUE_PATTERNS = (
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"(?i)\b(api[_-]?key|token|password|secret)\s*[:=]\s*(['\\"]?)[A-Za-z0-9_./+=-]{8,}"),
+)
+
+
+def redact_secret_text(value: str) -> str:
+    redacted = value
+    for pattern in SECRET_VALUE_PATTERNS:
+        redacted = pattern.sub("[REDACTED]", redacted)
+    return redacted
+
+
+def sanitize_scan_value(value: object, field_name: str = "") -> object:
+    if field_name and SENSITIVE_FIELD_RE.search(field_name) and not re.search(r"(?:count|total|number)$", field_name, re.IGNORECASE):
+        return "[REDACTED]"
+    if isinstance(value, dict):
+        return {str(key): sanitize_scan_value(item, str(key)) for key, item in value.items()}
+    if isinstance(value, list):
+        return [sanitize_scan_value(item) for item in value]
+    if isinstance(value, str):
+        return redact_secret_text(value)
+    return value
+
+
 def validate_scan_document(document: object, expected_repo: str) -> dict:
     """Validate the artifact envelope before any AI or email processing."""
     if not isinstance(document, dict) or document.get("schema_version") != 1:
@@ -341,7 +373,7 @@ def validate_scan_document(document: object, expected_repo: str) -> dict:
     results = document.get("results")
     if not isinstance(results, dict) or str(results.get("verdict", "")).upper() not in {"PASS", "FAIL"}:
         raise ValueError("Scan artifact does not contain a valid PASS/FAIL result")
-    return results
+    return sanitize_scan_value(results)
 
 
 def write_scan_document(path: str, repository: str, scan_results: dict) -> None:
@@ -351,7 +383,7 @@ def write_scan_document(path: str, repository: str, scan_results: dict) -> None:
         "schema_version": 1,
         "repository": repository,
         "scanned_at": datetime.now(timezone.utc).isoformat(),
-        "results": scan_results,
+        "results": sanitize_scan_value(scan_results),
     }
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
