@@ -48,7 +48,7 @@ jobs:
           .venv/bin/python -m pytest tests/test_smart_scan.py -q
 
       - name: Publish lockfile branch for review
-        run:
+        run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
