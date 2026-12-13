@@ -1,12 +1,6 @@
 name: Generate reproducible Python dependency lock
 
 on:
-  push:
-    branches:
-      - chore/python-lock
-    paths:
-      - requirements.in
-      - .github/workflows/refresh-python-lock.yml
   workflow_dispatch:
 
 permissions:
@@ -54,14 +48,13 @@ jobs:
           .venv/bin/python -m pytest tests/test_smart_scan.py -q
 
       - name: Publish lockfile branch for review
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+        run:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b automation/python-lockfile
+          branch_name="automation/python-lockfile-${GITHUB_RUN_ID}"
+          git checkout -b "$branch_name"
           git add requirements.in requirements.txt
           git commit -m "build(python): lock scanner dependencies with hashes"
-          git push origin automation/python-lockfile
-          echo "Lockfile branch pushed. Open a pull request from automation/python-lockfile to main for CI review."
+          git push origin "$branch_name"
+          echo "Lockfile branch pushed: $branch_name. Open a pull request to main for CI review."
