@@ -411,3 +411,11 @@ Part of **[LRA CloudOps](https://github.com/lra-cloud-ops)**
 ---
 
 *LRA AI Platform — where Platform Engineering meets AI-assisted automation.*
+
+
+## Python dependency management
+
+- `requirements.in` is the direct-dependency input.
+- `requirements.txt` is the generated Python 3.12 lockfile with hashes. Production installs should use `pip install --require-hashes -r requirements.txt`.
+- Run **Actions → Generate reproducible Python dependency lock → Run workflow** to regenerate and audit the lock. The workflow publishes a review branch; open a pull request before merging the generated lock.
+- Dependabot checks Python and GitHub Actions dependencies weekly. Review lockfile changes and the CI/pip-audit results before merging.
