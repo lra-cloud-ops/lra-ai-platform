@@ -36,8 +36,8 @@ jobs:
 
           response=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 -X POST "$CLOUDFLARE_DEPLOY_HOOK_URL" || true)
           case "$response" in
-            200|201|202)
-              echo "Website rebuild triggered successfully (HTTP $response)."
+            200|201|202|304)
+              echo "Website deploy hook responded successfully (HTTP $response)."
               ;;
             *)
               echo "::error::Failed to trigger website rebuild (HTTP ${response:-000})."
