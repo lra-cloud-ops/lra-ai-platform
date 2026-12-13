@@ -146,12 +146,16 @@ def test_scan_artifact_redacts_secret_fields_and_secret_patterns():
         "secret_count": 3,
         "code_block": "private source snippet",
         "description": "Found AWS key AKIA1234567890ABCDEF and token=ghp_abcdefghijklmnopqrstuvwxyz123456",
+        "provider": "sk-ant-abcdefghijklmnopqrstuvwxyz123456",
+        "header": "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456",
     })
     assert cleaned["secret_value"] == "[REDACTED]"
     assert cleaned["secret_count"] == 3
     assert cleaned["code_block"] == "[REDACTED]"
     assert "AKIA1234567890ABCDEF" not in cleaned["description"]
     assert "ghp_abcdefghijklmnopqrstuvwxyz123456" not in cleaned["description"]
+    assert cleaned["provider"] == "[REDACTED]"
+    assert "abcdefghijklmnopqrstuvwxyz123456" not in cleaned["header"]
 
 
 def test_scan_document_rejects_oversized_artifact(tmp_path):
