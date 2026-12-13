@@ -179,7 +179,16 @@ Website: lracloudops.com
         messages=[{"role": "user", "content": prompt}],
     )
 
-    return message.content[0].text
+    text_blocks = [
+        block.text
+        for block in message.content
+        if getattr(block, "type", None) == "text"
+        and isinstance(getattr(block, "text", None), str)
+        and block.text.strip()
+    ]
+    if not text_blocks:
+        raise RuntimeError("AI provider returned no text content")
+    return "\\n".join(text_blocks).strip()
 
 
 def send_report_email(
