@@ -12,16 +12,35 @@ on:
       - '**/*.yaml'
       - '**/*.yml'
 
+permissions: {}
+
+concurrency:
+  group: notify-lracloudops-rebuild
+  cancel-in-progress: true
+
 jobs:
   notify:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Trigger lracloudops.com rebuild
+      - name: Trigger lracloudops.com rebuild when a hook is configured
+        env:
+          CLOUDFLARE_DEPLOY_HOOK_URL: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK_URL }}
         run: |
-          response=$(curl -s -o /dev/null -w "%{http_code}" -d "" "${{ secrets.CLOUDFLARE_DEPLOY_HOOK_URL }}")
-          if [ "$response" = "200" ]; then
-            echo "Website rebuild triggered successfully"
-          else
-            echo "Failed to trigger rebuild (HTTP $response)"
-            exit 1
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_DEPLOY_HOOK_URL" ]; then
+            echo "Cloudflare deploy hook is not configured; website rebuild notification is skipped."
+            echo "Cloudflare deploy hook not configured — skipped." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+
+          response=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 -X POST "$CLOUDFLARE_DEPLOY_HOOK_URL" || true)
+          case "$response" in
+            200|201|202)
+              echo "Website rebuild triggered successfully (HTTP $response)."
+              ;;
+            *)
+              echo "::error::Failed to trigger website rebuild (HTTP ${response:-000})."
+              exit 1
+              ;;
+          esac
