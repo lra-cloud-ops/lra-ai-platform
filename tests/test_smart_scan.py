@@ -152,3 +152,12 @@ def test_scan_artifact_redacts_secret_fields_and_secret_patterns():
     assert cleaned["code_block"] == "[REDACTED]"
     assert "AKIA1234567890ABCDEF" not in cleaned["description"]
     assert "ghp_abcdefghijklmnopqrstuvwxyz123456" not in cleaned["description"]
+
+
+def test_scan_document_rejects_oversized_artifact(tmp_path):
+    artifact = tmp_path / "large-scan.json"
+    with pytest.raises(ValueError):
+        write_scan_document(str(artifact), "owner/repo", {
+            "verdict": "PASS",
+            "details": "x" * 1_000_100,
+        })
