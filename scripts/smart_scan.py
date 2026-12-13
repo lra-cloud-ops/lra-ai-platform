@@ -162,13 +162,13 @@ def send_report_email(
     lang = detect_language(client_name, client_email)
 
     if lang == 'es':
-        subject = f"{verdict_emoji} Tu Auditoría de Seguridad — {repo_url.split('/')[-1]}"
+        subject = f"{verdict_emoji} Tu Auditoría de Seguridad — {repo_name}"
         greeting = f"Hola {escape_html(client_name)},"
         intro = "Aquí está tu auditoría gratuita de seguridad para:"
         cta_text = "Ver nuestros servicios →"
         schedule_text = "📅 Agenda una llamada gratuita →"
     else:
-        subject = f"{verdict_emoji} Your Infrastructure Security Audit — {repo_url.split('/')[-1]}"
+        subject = f"{verdict_emoji} Your Infrastructure Security Audit — {repo_name}"
         greeting = f"Hello {escape_html(client_name)},"
         intro = "Here is your free infrastructure security audit for:"
         cta_text = "View Our Services →"
