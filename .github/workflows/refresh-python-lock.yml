@@ -1,0 +1,64 @@
+name: Generate reproducible Python dependency lock
+
+on:
+  push:
+    branches:
+      - chore/python-lock
+    paths:
+      - requirements.in
+      - .github/workflows/refresh-python-lock.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compile-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.in
+
+      - name: Compile fully pinned lock with hashes
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install pip-tools==7.7.0
+          rm -f requirements.txt
+          pip-compile --upgrade --resolver=backtracking --generate-hashes --output-file=requirements.txt requirements.in
+
+      - name: Install only from the hashed lock
+        run: |
+          set -euo pipefail
+          python -m pip install --require-hashes --no-input -r requirements.txt
+          python -m pip check
+
+      - name: Audit locked Python dependencies
+        run: pip-audit -r requirements.txt
+
+      - name: Verify Smart Scan source and tests
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/smart_scan.py
+          python -m pytest tests/test_smart_scan.py -q
+
+      - name: Publish lockfile branch for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b automation/python-lockfile
+          git add requirements.in requirements.txt
+          git commit -m "build(python): lock scanner dependencies with hashes"
+          git push origin automation/python-lockfile
+          echo "Lockfile branch pushed. Open a pull request from automation/python-lockfile to main for CI review."
