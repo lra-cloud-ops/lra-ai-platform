@@ -1,0 +1,5 @@
+click>=8.0
+python-dotenv>=1.0
+PyGithub>=2.0
+checkov>=3.0
+pip-audit>=2.10.1
