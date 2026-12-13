@@ -36,8 +36,8 @@ def normalize_repo(value: str) -> str:
         parsed = urlparse(value)
         parts = parsed.path.strip("/").removesuffix(".git").split("/")
         if (parsed.scheme != "https" or parsed.hostname != "github.com" or
-                parsed.username or parsed.password or parsed.query or parsed.fragment or
-                len(parts) != 2):
+                parsed.port not in (None, 443) or parsed.username or parsed.password or
+                parsed.query or parsed.fragment or len(parts) != 2):
             raise ValueError("Repository must be a canonical GitHub HTTPS URL")
         value = "/".join(parts)
     if not GITHUB_REPO_RE.fullmatch(value):
@@ -58,7 +58,7 @@ def validate_client(name: str, email: str) -> tuple[str, str]:
 def safe_count(value: object) -> int:
     try:
         return max(0, min(int(value), 1_000_000))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
