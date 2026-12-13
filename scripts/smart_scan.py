@@ -18,8 +18,6 @@ import re
 from urllib.parse import urlparse
 from datetime import datetime, timezone
 
-import anthropic
-import resend
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
@@ -130,6 +128,8 @@ def detect_language(client_name: str, client_email: str) -> str:
 def generate_executive_report(scan_results: dict, client_name: str, client_email: str) -> str:
     """Usa IA para generar un informe ejecutivo en lenguaje natural a partir de datos reales."""
 
+    import anthropic
+
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
 
     lang = detect_language(client_name, client_email)
@@ -189,6 +189,8 @@ def send_report_email(
     scan_results: dict,
 ) -> bool:
     """Envía el informe por email usando Resend."""
+
+    import resend
 
     resend.api_key = os.environ["RESEND_API_KEY"]
 
