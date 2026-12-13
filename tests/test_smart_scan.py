@@ -3,7 +3,11 @@ import types
 
 import pytest
 
-from scripts.smart_scan import normalize_repo, safe_count, send_report_email, validate_client
+from scripts import smart_scan
+from scripts.smart_scan import (
+    normalize_repo, safe_count, send_report_email, validate_client,
+    read_scan_document, write_scan_document, sanitize_scan_value,
+)
 
 
 def test_normalize_repo_accepts_owner_repo_and_canonical_https_url():
@@ -78,3 +82,86 @@ def test_report_email_escapes_all_untrusted_html(monkeypatch):
     assert "<script>" not in html
     assert "&lt;img" in html
     assert "&lt;script&gt;" in html
+
+
+def test_scan_document_round_trip_and_repository_binding(tmp_path):
+    scan_results = {
+        "verdict": "FAIL",
+        "trivy": {"critical": 1, "high": 0},
+        "checkov": {"terraform": {"passed": 4}},
+    }
+    artifact = tmp_path / "scan-results.json"
+    write_scan_document(str(artifact), "owner/repo", scan_results)
+    assert read_scan_document(str(artifact), "owner/repo") == scan_results
+    with pytest.raises(ValueError):
+        read_scan_document(str(artifact), "owner/other")
+
+
+def test_scan_document_rejects_invalid_verdict(tmp_path):
+    artifact = tmp_path / "scan-results.json"
+    with pytest.raises(ValueError):
+        write_scan_document(str(artifact), "owner/repo", {"verdict": "UNKNOWN"})
+
+
+def test_scan_only_does_not_require_report_secrets(monkeypatch, tmp_path):
+    artifact = tmp_path / "scan-results.json"
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    monkeypatch.setattr(smart_scan, "run_lra_scan", lambda repo, org: {
+        "verdict": "PASS",
+        "trivy": {"critical": 0, "high": 0},
+        "checkov": {"terraform": {"passed": 2}},
+    })
+    monkeypatch.setattr(sys, "argv", [
+        "smart_scan.py", "--scan-only", "--repo", "owner/repo",
+        "--output", str(artifact),
+    ])
+    smart_scan.main()
+    assert read_scan_document(str(artifact), "owner/repo")["verdict"] == "PASS"
+
+
+def test_report_only_does_not_execute_scanner(monkeypatch, tmp_path):
+    artifact = tmp_path / "scan-results.json"
+    write_scan_document(str(artifact), "owner/repo", {
+        "verdict": "PASS",
+        "trivy": {"critical": 0, "high": 0},
+        "checkov": {"terraform": {"passed": 2}},
+    })
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
+    monkeypatch.setenv("RESEND_API_KEY", "test-resend-key")
+    monkeypatch.setattr(smart_scan, "run_lra_scan", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("scanner must not run in report mode")))
+    monkeypatch.setattr(smart_scan, "generate_executive_report", lambda *args: "Validated report")
+    monkeypatch.setattr(smart_scan, "send_report_email", lambda *args: True)
+    monkeypatch.setattr(sys, "argv", [
+        "smart_scan.py", "--report-only", "--repo", "owner/repo",
+        "--email", "client@example.com", "--name", "Client",
+        "--input", str(artifact),
+    ])
+    smart_scan.main()
+
+
+def test_scan_artifact_redacts_secret_fields_and_secret_patterns():
+    cleaned = sanitize_scan_value({
+        "secret_value": "do-not-export-this",
+        "secret_count": 3,
+        "code_block": "private source snippet",
+        "description": "Found AWS key AKIA1234567890ABCDEF and token=ghp_abcdefghijklmnopqrstuvwxyz123456",
+        "provider": "sk-ant-abcdefghijklmnopqrstuvwxyz123456",
+        "header": "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456",
+    })
+    assert cleaned["secret_value"] == "[REDACTED]"
+    assert cleaned["secret_count"] == 3
+    assert cleaned["code_block"] == "[REDACTED]"
+    assert "AKIA1234567890ABCDEF" not in cleaned["description"]
+    assert "ghp_abcdefghijklmnopqrstuvwxyz123456" not in cleaned["description"]
+    assert cleaned["provider"] == "[REDACTED]"
+    assert "abcdefghijklmnopqrstuvwxyz123456" not in cleaned["header"]
+
+
+def test_scan_document_rejects_oversized_artifact(tmp_path):
+    artifact = tmp_path / "large-scan.json"
+    with pytest.raises(ValueError):
+        write_scan_document(str(artifact), "owner/repo", {
+            "verdict": "PASS",
+            "details": "x" * 1_000_100,
+        })

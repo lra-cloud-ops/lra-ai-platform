@@ -17,6 +17,7 @@ import html
 import re
 from urllib.parse import urlparse
 from datetime import datetime, timezone
+from pathlib import Path
 
 
 if sys.platform == "win32":
@@ -87,21 +88,21 @@ def run_lra_scan(repo_url: str, org: str = "lra-cloud-ops") -> dict:
 
     stdout_lines = [line for line in (result.stdout or "").splitlines() if line.strip()]
     if not stdout_lines:
-        raise RuntimeError(
-            f"lra scan produced no JSON output (exit code {result.returncode}). "
-            f"stderr tail: {(result.stderr or '')[-2000:]}"
-        )
+        raise RuntimeError(f"lra scan produced no JSON output (exit code {result.returncode})")
 
     try:
         payload = json.loads(stdout_lines[-1])
     except json.JSONDecodeError as e:
-        raise RuntimeError(f"Could not parse scan output as JSON: {stdout_lines[-1][:500]}") from e
+        raise RuntimeError("lra scan returned invalid JSON") from e
+
+    if not isinstance(payload, dict):
+        raise RuntimeError("lra scan returned an invalid result object")
 
     if payload.get("status") == "error":
-        raise RuntimeError(f"Scan failed: {payload.get('error')}")
+        raise RuntimeError("lra scan reported an error")
 
     if result.returncode != 0:
-        raise RuntimeError(f"lra scan exited with code {result.returncode}: {payload}")
+        raise RuntimeError(f"lra scan exited with code {result.returncode}")
 
     return payload
 
@@ -331,64 +332,138 @@ def send_report_email(
         return False
 
 
+SENSITIVE_FIELD_RE = re.compile(
+    r"(?:secret|token|password|credential|private.?key|api.?key|access.?key|authorization|matched.?value|raw.?value|code.?block|source.?code|snippet|line.?content)",
+    re.IGNORECASE,
+)
+SECRET_VALUE_PATTERNS = (
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
+    re.compile(r'\bsk-ant-[A-Za-z0-9_-]{20,}\b'),
+    re.compile(r'\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b'),
+    re.compile(r'\bre_[A-Za-z0-9_-]{20,}\b'),
+    re.compile(r'\bxox[baprs]-[A-Za-z0-9-]{10,}\b'),
+    re.compile(r'(?i)\bauthorization\s*[:=]\s*bearer\s+[A-Za-z0-9._~-]{8,}'),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r'(?i)\b(api[_-]?key|token|password|secret)\s*[:=]\s*["\']?[A-Za-z0-9_./+=-]{8,}'),
+)
+
+
+def redact_secret_text(value: str) -> str:
+    redacted = value
+    for pattern in SECRET_VALUE_PATTERNS:
+        redacted = pattern.sub("[REDACTED]", redacted)
+    return redacted
+
+
+def sanitize_scan_value(value: object, field_name: str = "") -> object:
+    if field_name and SENSITIVE_FIELD_RE.search(field_name) and not re.search(r"(?:count|total|number)$", field_name, re.IGNORECASE):
+        return "[REDACTED]"
+    if isinstance(value, dict):
+        return {str(key): sanitize_scan_value(item, str(key)) for key, item in value.items()}
+    if isinstance(value, list):
+        return [sanitize_scan_value(item) for item in value]
+    if isinstance(value, str):
+        return redact_secret_text(value)
+    return value
+
+
+def validate_scan_document(document: object, expected_repo: str) -> dict:
+    """Validate the artifact envelope before any AI or email processing."""
+    if not isinstance(document, dict) or document.get("schema_version") != 1:
+        raise ValueError("Scan artifact has an unsupported schema")
+    if document.get("repository") != expected_repo:
+        raise ValueError("Scan artifact repository does not match the requested repository")
+    results = document.get("results")
+    if not isinstance(results, dict) or str(results.get("verdict", "")).upper() not in {"PASS", "FAIL"}:
+        raise ValueError("Scan artifact does not contain a valid PASS/FAIL result")
+    return sanitize_scan_value(results)
+
+
+def write_scan_document(path: str, repository: str, scan_results: dict) -> None:
+    if str(scan_results.get("verdict", "")).upper() not in {"PASS", "FAIL"}:
+        raise ValueError("Scanner returned no valid PASS/FAIL verdict")
+    document = {
+        "schema_version": 1,
+        "repository": repository,
+        "scanned_at": datetime.now(timezone.utc).isoformat(),
+        "results": sanitize_scan_value(scan_results),
+    }
+    encoded = json.dumps(document, ensure_ascii=False)
+    if len(encoded.encode("utf-8")) > 1_000_000:
+        raise ValueError("Sanitized scan artifact exceeds the 1 MB limit")
+    output = Path(path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(encoded, encoding="utf-8")
+    try:
+        os.chmod(output, 0o600)
+    except OSError:
+        pass
+
+
+def read_scan_document(path: str, expected_repo: str) -> dict:
+    artifact = Path(path)
+    if not artifact.is_file() or artifact.stat().st_size > 1_000_000:
+        raise ValueError("Scan artifact is missing or exceeds the 1 MB limit")
+    try:
+        document = json.loads(artifact.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("Scan artifact is unreadable or invalid JSON") from error
+    return validate_scan_document(document, expected_repo)
+
+
 def main():
     parser = argparse.ArgumentParser(description="LRA CloudOps Smart Scan")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--scan-only", action="store_true", help="Run scanners and write a JSON artifact; no provider secrets required")
+    mode.add_argument("--report-only", action="store_true", help="Generate and deliver a report from a validated scan artifact")
     parser.add_argument("--repo", required=True, help="GitHub repo (org/repo or full URL)")
     parser.add_argument("--org", default="lra-cloud-ops", help="Default GitHub org if --repo has no '/'")
-    parser.add_argument("--email", required=True, help="Client email")
-    parser.add_argument("--name", required=True, help="Client name")
+    parser.add_argument("--email", help="Client email (report-only)")
+    parser.add_argument("--name", help="Client name (report-only)")
+    parser.add_argument("--output", default="scan-results.json", help="Scan artifact output path")
+    parser.add_argument("--input", default="scan-results.json", help="Scan artifact input path")
     args = parser.parse_args()
 
     try:
         repo = normalize_repo(args.repo)
-        client_name, client_email = validate_client(args.name, args.email)
     except ValueError as error:
         parser.error(str(error))
 
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        parser.error("ANTHROPIC_API_KEY is required")
-    if not os.environ.get("RESEND_API_KEY"):
-        parser.error("RESEND_API_KEY is required; reports must not be silently skipped")
+    if args.scan_only:
+        print(f"Starting public repository scan: {repo}")
+        try:
+            scan_results = run_lra_scan(repo, org=args.org)
+            write_scan_document(args.output, repo, scan_results)
+        except (RuntimeError, ValueError, OSError) as error:
+            print(f"SCAN FAILED — no report will be generated ({type(error).__name__}).")
+            sys.exit(1)
+        print(f"Scan completed; validated result artifact written to {args.output}.")
+        return
 
-    print("\nLRA CloudOps Smart Scan")
-    print(f"   Repo: {repo}")
-    print("   Client details validated (personal data omitted from logs).")
-    print(f"   Time: {datetime.now(timezone.utc).isoformat()}\n")
-
-    # ── 1. Real scan — no fallback, no fabricated data ──────────
     try:
-        scan_results = run_lra_scan(repo, org=args.org)
-    except RuntimeError as e:
-        print("\nSCAN FAILED — aborting. No report will be generated or sent to the client.")
-        print(f"   Reason: {e}")
-        sys.exit(1)
+        client_name, client_email = validate_client(args.name or "", args.email or "")
+        scan_results = read_scan_document(args.input, repo)
+    except ValueError as error:
+        parser.error(str(error))
 
-    print(f"Scan complete: verdict={scan_results.get('verdict', 'UNKNOWN')}")
+    if not os.environ.get("ANTHROPIC_API_KEY") or not os.environ.get("RESEND_API_KEY"):
+        parser.error("Report delivery credentials are not configured")
 
-    # ── 2. AI executive report, grounded only in real scan data ─
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("ANTHROPIC_API_KEY not set — cannot generate executive report. Aborting.")
-        sys.exit(1)
-
-    print("Generating executive report with AI...")
+    print(f"Preparing report for validated scan artifact: {repo}")
+    print("Client details validated (personal data omitted from logs).")
     try:
         executive_report = generate_executive_report(scan_results, client_name, client_email)
-    except Exception as e:
-        print(f"AI report generation failed: {e}")
+    except Exception as error:
+        print(f"AI report generation failed ({type(error).__name__}).")
         sys.exit(1)
-    print("Report generated")
 
-    # ── 3. Email delivery ─────────────────────────────────────
-    print("Sending the report email...")
     success = send_report_email(client_name, client_email, repo, executive_report, scan_results)
-
-    if success:
-        print("\nSmart scan complete — report delivered!")
-    else:
-        print("\nReport generated but email failed to send.")
-        print("\n--- REPORT ---")
-        print(executive_report)
+    if not success:
+        print("Report delivery failed; no success status will be returned.")
         sys.exit(1)
+    print("Smart Scan report generated and delivered successfully.")
 
 
 if __name__ == "__main__":
