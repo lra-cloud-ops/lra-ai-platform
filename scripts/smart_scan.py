@@ -188,7 +188,7 @@ Website: lracloudops.com
     ]
     if not text_blocks:
         raise RuntimeError("AI provider returned no text content")
-    return "\\n".join(text_blocks).strip()
+    return "\n".join(text_blocks).strip()
 
 
 def send_report_email(
