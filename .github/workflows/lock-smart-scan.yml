@@ -1,0 +1,67 @@
+name: Lock and audit Smart Scan runtime dependencies
+
+on:
+  push:
+    branches:
+      - hardening/smart-scan-isolation
+    paths:
+      - requirements-scan.in
+      - requirements-report.in
+      - .github/workflows/lock-smart-scan.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compile-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Compile pinned dependency locks with hashes
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install pip-tools==7.7.0
+          pip-compile --upgrade --resolver=backtracking --generate-hashes --output-file=requirements-scan.txt requirements-scan.in
+          pip-compile --upgrade --resolver=backtracking --generate-hashes --output-file=requirements-report.txt requirements-report.in
+
+      - name: Install and audit isolated scanner environment
+        run: |
+          set -euo pipefail
+          python -m venv .venv-scan
+          .venv-scan/bin/python -m pip install --require-hashes --no-input -r requirements-scan.txt
+          .venv-scan/bin/python -m pip check
+          .venv-scan/bin/pip-audit -r requirements-scan.txt
+
+      - name: Install and audit isolated report environment
+        run: |
+          set -euo pipefail
+          python -m venv .venv-report
+          .venv-report/bin/python -m pip install --require-hashes --no-input -r requirements-report.txt
+          .venv-report/bin/python -m pip install pytest==9.0.2
+          .venv-report/bin/python -m pip check
+          .venv-report/bin/pip-audit -r requirements-report.txt
+          .venv-report/bin/python -m py_compile scripts/smart_scan.py
+          .venv-report/bin/python -m pytest tests/test_smart_scan.py -q
+
+      - name: Publish lockfile branch for review
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b automation/smart-scan-lockfiles
+          git add requirements-scan.in requirements-report.in requirements-scan.txt requirements-report.txt
+          git commit -m "build(scan): lock isolated scanner and report dependencies"
+          git push origin automation/smart-scan-lockfiles
+          echo "Lockfile branch pushed. Open a pull request from automation/smart-scan-lockfiles to main for CI review."
