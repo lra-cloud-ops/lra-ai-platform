@@ -1,13 +1,6 @@
 name: Lock and audit Smart Scan runtime dependencies
 
 on:
-  push:
-    branches:
-      - hardening/smart-scan-isolation
-    paths:
-      - requirements-scan.in
-      - requirements-report.in
-      - .github/workflows/lock-smart-scan.yml
   workflow_dispatch:
 
 permissions:
@@ -60,8 +53,9 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b automation/smart-scan-lockfiles
+          branch_name="automation/smart-scan-lockfiles-${GITHUB_RUN_ID}"
+          git checkout -b "$branch_name"
           git add requirements-scan.in requirements-report.in requirements-scan.txt requirements-report.txt
           git commit -m "build(scan): lock isolated scanner and report dependencies"
-          git push origin automation/smart-scan-lockfiles
-          echo "Lockfile branch pushed. Open a pull request from automation/smart-scan-lockfiles to main for CI review."
+          git push origin "$branch_name"
+          echo "Lockfile branch pushed: $branch_name. Open a pull request to main for CI review."
