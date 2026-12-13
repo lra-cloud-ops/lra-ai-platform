@@ -6,7 +6,7 @@ import pytest
 from scripts import smart_scan
 from scripts.smart_scan import (
     normalize_repo, safe_count, send_report_email, validate_client,
-    read_scan_document, write_scan_document,
+    read_scan_document, write_scan_document, sanitize_scan_value,
 )
 
 
@@ -138,3 +138,17 @@ def test_report_only_does_not_execute_scanner(monkeypatch, tmp_path):
         "--input", str(artifact),
     ])
     smart_scan.main()
+
+
+def test_scan_artifact_redacts_secret_fields_and_secret_patterns():
+    cleaned = sanitize_scan_value({
+        "secret_value": "do-not-export-this",
+        "secret_count": 3,
+        "code_block": "private source snippet",
+        "description": "Found AWS key AKIA1234567890ABCDEF and token=ghp_abcdefghijklmnopqrstuvwxyz123456",
+    })
+    assert cleaned["secret_value"] == "[REDACTED]"
+    assert cleaned["secret_count"] == 3
+    assert cleaned["code_block"] == "[REDACTED]"
+    assert "AKIA1234567890ABCDEF" not in cleaned["description"]
+    assert "ghp_abcdefghijklmnopqrstuvwxyz123456" not in cleaned["description"]
