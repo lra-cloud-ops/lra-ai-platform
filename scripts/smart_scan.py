@@ -385,9 +385,12 @@ def write_scan_document(path: str, repository: str, scan_results: dict) -> None:
         "scanned_at": datetime.now(timezone.utc).isoformat(),
         "results": sanitize_scan_value(scan_results),
     }
+    encoded = json.dumps(document, ensure_ascii=False)
+    if len(encoded.encode("utf-8")) > 1_000_000:
+        raise ValueError("Sanitized scan artifact exceeds the 1 MB limit")
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    output.write_text(encoded, encoding="utf-8")
     try:
         os.chmod(output, 0o600)
     except OSError:
